@@ -129,8 +129,8 @@ class Angle():
 
         Operators supported:
 
-        * \+ add two angles (e.g. c = Angle(180, 'DEG') + Angle('12-34-56', 'DMS'))
-        * \- substract two angles (e.g. d = Angle(180, 'DEG') - Angle('12-34-56', 'DMS'))
+        * + add two angles (e.g. c = Angle(180, 'DEG') + Angle('12-34-56', 'DMS'))
+        * - substract two angles (e.g. d = Angle(180, 'DEG') - Angle('12-34-56', 'DMS'))
         * += increment angle (e.g. c += Angle(1, 'GON'))
         * -= decrement angle (e.g. d -= Angle(1, 'GON'))
         * str() convert angle to GON string, used in print

@@ -14,7 +14,6 @@ Get orientation for totalstation. Command line parameters::
 
 """
 import sys
-import re
 import math
 import logging
 import os.path
@@ -31,7 +30,7 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
 from angle import Angle, PI2
 from totalstation import TotalStation
 
-class Orientation(object):
+class Orientation():
     """ find prism and orientation from coordinate list
 
         :param observations: list of observation
@@ -86,10 +85,8 @@ class Orientation(object):
         max_v = 0
         for obs in self.observations:
             if 'v' in obs:
-                if min_v > obs['v'].GetAngle():
-                    min_v = obs['v'].GetAngle()
-                if max_v < obs['v'].GetAngle():
-                    max_v = obs['v'].GetAngle()
+                min_v = min(min_v, obs['v'].GetAngle())
+                max_v = max(max_v, obs['v'].GetAngle())
 
         self.ts.SetATR(1)
         self.ts.SetEDMMode('STANDARD')
@@ -112,6 +109,7 @@ class Orientation(object):
                 # repeat power search to skip false prisms
                 for i in range(len(self.observations)):
                     ans = self.ts.PowerSearch(1)
+                    print(f"Powersearch: {ans}")
                     if not 'errorCode' in ans:
                         self.ts.Measure()
                         obs = self.ts.GetMeasure()
@@ -119,6 +117,9 @@ class Orientation(object):
                         if w is not None:
                             ans = self.ts.SetOri(w)
                             return ans
+                    else:
+                        logging.error("Powersearch cannot find prizm(s)")
+                        break   # no prizm found
                     self.ts.MoveRel(Angle(3, 'DEG'), Angle(0))  # move from previous prism
                 return {'errCode': 998}    # power search failed stop
             # try to rotate to the second, third, ... point
@@ -163,10 +164,10 @@ class Orientation(object):
         return {'errCode': -999}
 
 if __name__ == '__main__':
-    from serialiface import SerialIface
-    from georeader import GeoReader
-    from csvreader import CsvReader
     from filegen import ObsGen
+    from getts import GetTs
+    from getiface import GetIface
+    from getreader import GetCooReader
 
     logging.getLogger().setLevel(logging.WARNING)
     if len(sys.argv) > 2:
@@ -174,17 +175,9 @@ if __name__ == '__main__':
         station = sys.argv[2]
     else:
         #ifname = 'test.geo'
-        print("Usage: blindorientation.py coo_file station_name instrument_height totalstation port")
+        print("Usage: blindorientation.py coo_file station_name instrument_height totalstation dev [port]")
         sys.exit(-1)
-    _, ext = os.path.splitext(ifname)
-    if ext == '.coo':
-        g = GeoReader(fname=ifname)
-    elif ext in ('.csv', 'txt'):
-        g = CsvReader(fname=ifname, fields=['id', 'east', 'north', 'elev'],
-                      numeric=['east', 'north', 'elev']) # csv coordinates
-    else:
-        print("Invalid input file")
-        exit()
+    g = GetCooReader(ifname)
     if g.state == g.RD_OPEN:
         sys.exit(2)
     coords = g.Load()
@@ -197,23 +190,15 @@ if __name__ == '__main__':
     stationtype = '1200'
     if len(sys.argv) > 4:
         stationtype = sys.argv[4]
-    port = '/dev/ttyUSB0'
+    dev = '/dev/ttyUSB0'
     if len(sys.argv) > 5:
-        port = sys.argv[5]
-    if re.search('120[0-9]$', stationtype):
-        from leicatps1200 import LeicaTPS1200
-        mu = LeicaTPS1200()
-    elif re.search('110[0-9]$', stationtype):
-        from leicatcra1100 import LeicaTCRA1100
-        mu = LeicaTCRA1100()
-    elif re.search('180[0-9]$', stationtype):
-        from leicatca1800 import LeicaTCA1800
-        mu = LeicaTCA1800()
-    elif re.search('550[0-9]$', stationtype):
-        from trimble5500 import Trimble5500
-        mu = Trimble5500()
+        dev = sys.argv[5]
+    kwargs = {}
+    if len(sys.argv) > 6:
+        kwargs = {"port": int(sys.argv[5])}
+    mu = GetTs(stationtype)
 
-    iface = SerialIface("rs-232", port)
+    iface = GetIface(dev, **kwargs)
     ts = TotalStation(stationtype, mu, iface)
     o = Orientation(obs, ts)
     print(o.Search())

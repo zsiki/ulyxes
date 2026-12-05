@@ -88,7 +88,7 @@ if __name__ == "__main__":
     else:
         port = 'COM1'
 
-    iface = SerialIface("rs-232", port)
+    iface = SerialIface(port)
     if iface.state != iface.IF_OK:
         sys.exit(2)
     if otype == 'geo':

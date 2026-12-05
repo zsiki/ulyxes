@@ -15,10 +15,10 @@ Get coordinates of station using known prisms nearby
 from math import pi, sin, cos, hypot
 import numpy as np
 from angle import Angle
-from filegen import ObsGen
+#from filegen import ObsGen
 from freestation import Freestation
 
-class AnyStation(object):
+class AnyStation():
     """ calculate station coordinates having no information about 
         station coorcinates and target ids
 
@@ -51,7 +51,7 @@ class AnyStation(object):
         while act < max:
             ans = self.ts.PowerSearch(1)
             if not 'errorCode' in ans:
-                self.ts.Measure()   # TODO if error in measure
+                self.ts.Measure()
                 o = self.ts.GetMeasure()
                 if 'errorCode' in o:
                     o = self.ts.GetAngles()
@@ -137,12 +137,6 @@ class AnyStation(object):
         if not 'POWERSEARCH' in self.ts.measureUnit.GetCapabilities():
             return None
         obs = self.get_obs()    # measure to prisms
-        # -------------------- FOR TESTING -----------------
-        #stn = [{'id': '103', 'east': 119.192, 'north': 130.038, 'elev': 120.000}]
-        #w = self.coords[::2]    # keep every second points
-        #og = ObsGen(stn + w, '103', self.ih)
-        #obs = og.run()[1:]
-        # --------------------- END FOR TESTING ------------
         rel_coords = self.get_coords(obs)   # calculate relative coordinates to station
         d_abs = self.dist_matrix(self.coords)
         d_rel = self.dist_matrix(rel_coords)
@@ -185,7 +179,7 @@ if __name__ == "__main__":
     g = GeoReader(fname="../data/test.coo")
     coords = g.Load()
     mu = LeicaTPS1200()
-    iface = SerialIface("rs-232", '/dev/ttyUSB0')
+    iface = SerialIface('/dev/ttyUSB0')
     ts = TotalStation('1200', mu, iface)
     a_s = AnyStation(coords, ts, 'gama-local', 0.366, 0.05)
     w = a_s.run()

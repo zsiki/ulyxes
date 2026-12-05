@@ -18,11 +18,10 @@ coordinates and observations are written to csv file
 """
 
 import sys
-import re
 import math
-import numpy as np
-import logging
 import os.path
+import logging
+import numpy as np
 
 # check PYTHONPATH
 if len([p for p in sys.path if 'pyapi' in p]) == 0:
@@ -34,11 +33,10 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
         sys.exit(1)
 
 from angle import Angle, PI2
-from serialiface import SerialIface
-from csvwriter import CsvWriter
+from getiface import GetIface
+from getwriter import GetWriter
 from totalstation import TotalStation
-from leicatps1200 import LeicaTPS1200
-from leicatcra1100 import LeicaTCRA1100
+from getts import GetTs
 from trimble5500 import Trimble5500
 
 if __name__ == "__main__":
@@ -56,20 +54,12 @@ if __name__ == "__main__":
         stationtype = sys.argv[2]
     else:
         stationtype = '1200'
-    if re.search('120[0-9]$', stationtype):
-        mu = LeicaTPS1200()
-    elif re.search('110[0-9]$', stationtype):
-        mu = LeicaTCRA1100()
-    elif re.search('550[0-9]$', stationtype):
-        mu = Trimble5500()
-    else:
-        print("unsupported instrument type")
-        exit(1)
+    mu = GetTs(stationtype)
 
     if len(sys.argv) > 3:
-        port = (sys.argv[3])
+        dev = sys.argv[3]
     else:
-        port = '/dev/ttyUSB0'
+        dev = '/dev/ttyUSB0'
 
     if len(sys.argv) > 4:
         numberOfPoints = int(sys.argv[4])
@@ -85,13 +75,13 @@ if __name__ == "__main__":
     arange = PI2
     if len(sys.argv) > 7:
         arange = float(sys.argv[7]) / 360.0 * PI2
-    iface = SerialIface("rs-232", port)   ## eomRead='\n'
+    iface = GetIface(dev)   ## eomRead='\n'
     if iface.state != iface.IF_OK:
         sys.exit(1)
 
-    wrt = CsvWriter(angle='DMS', dist='.3f',
+    wrt = GetWriter('section.txt', angle='DMS', dist='.3f',
                     filt=['id', 'east', 'north', 'elev'],
-                    fname='section.txt', mode='w', sep=';')
+                    mode='w', sep=';')
     ts = TotalStation(stationtype, mu, iface)
     if isinstance(mu, Trimble5500):
         print("Set Trimble 550x to direct reflex (MNU 722)")
@@ -105,13 +95,13 @@ if __name__ == "__main__":
     # Direction of the points to defining the plane
     points = []
     for i in range(numberOfPoints):
-        raw_input("Target on %d point and press enter" % (i+1))
+        raw_input(f"Target on {i+1} point and press enter")
         ts.Measure()
         obs = ts.GetMeasure()
         if ts.measureIface.state != ts.measureIface.IF_OK or \
            'errorCode' in obs:
             print('Start again!')
-            exit(1)
+            sys.exit(1)
         # Calculation of the directed coordinates according to the instrument's origin
         obs['east'] = obs['distance'] * math.sin(obs['v'].GetAngle()) * \
                       math.sin(obs['hz'].GetAngle())

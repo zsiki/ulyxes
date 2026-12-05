@@ -19,7 +19,8 @@ Parameters are stored in a config file using JSON format::
     station_east: Station east coordinate
     station_north: Station north coordinate
     station_elev: Station elevation
-    port: Communication port
+    dev: Communication device e.g. /dev/ttyUSB0 or XX:XX:XX:XX:XX:XX for bluetooth
+    port: Bluetooth port
     hz_start: Horizontal start direction bottom
     hz_top: Horizontam start direction top
     max_angle: Max angle from start direction at bottom
@@ -38,7 +39,7 @@ Command line parameters::
     --east EAST           Station east
     --north NORTH         Station north
     --elev ELEV           Station elevation
-    -p PORT, --port PORT  Communication port
+    -d PORT, --dev DEV    Communication device
     --start START         Horizontal start direction
     --top TOP             Horizontal start direction at top
     --max MAX             Max angle
@@ -51,7 +52,6 @@ Command line parameters::
 """
 import sys
 import os.path
-import re
 import math
 import logging
 import argparse
@@ -66,15 +66,11 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
         sys.exit(1)
 
 from angle import Angle, PI2
-from serialiface import SerialIface
-from georeader import GeoReader
-from csvreader import CsvReader
+from getiface import GetIface
+from getts import GetTs
+from getreader import GetCooReader
 from csvwriter import CsvWriter
 from confreader import ConfReader
-from leicatps1200 import LeicaTPS1200
-from leicatcra1100 import LeicaTCRA1100
-from axis10 import Axis10
-from trimble5500 import Trimble5500
 from totalstation import TotalStation
 from blindorientation import Orientation
 from filegen import ObsGen
@@ -235,11 +231,12 @@ def cmd_params():
     def_log_format = "%(asctime)s %(levelname)s:%(message)s"
     def_station_type = "1200"
     def_angle_step = 5.0
-    def_station_east = None
-    def_station_north = None
-    def_station_elev = None
+    def_station_east = 0
+    def_station_north = 0
+    def_station_elev = 0
     def_station_ih = 0.0    # instrument height
-    def_port = '/dev/ttyUSB0'
+    def_dev = '/dev/ttyUSB0'
+    def_port = 12
     def_hz_start = None
     def_hz_top = None
     def_max_angle = 359.9
@@ -269,7 +266,8 @@ def cmd_params():
             'station_north': {'required' : False, 'type': 'float', 'default': def_station_north},
             'station_elev': {'required' : False, 'type': 'float', 'default': def_station_elev},
             'station_ih': {'required' : False, 'type': 'float', 'default': def_station_ih},
-            'port': {'required' : False, 'type': 'str', 'default': def_port},
+            'dev': {'required' : False, 'type': 'str', 'default': def_dev},
+            'port': {'required' : False, 'type': 'int', 'default': def_port},
             'hz_start': {"required": False, 'type': "str", 'default': def_hz_start},
             'hz_top': {"required": False, 'type': "str", 'default': def_hz_top},
             'max_angle': {'required': False, 'type': "float", 'default': def_max_angle},
@@ -319,6 +317,7 @@ def cmd_params():
         north = cr.json['station_north']
         elev = cr.json['station_elev']
         ih = cr.json['station_ih']
+        dev = cr.json['dev']
         port = cr.json['port']
         maxa = Angle(cr.json['max_angle'], "DEG")
         if cr.json['max_top'] is not None:
@@ -357,8 +356,10 @@ def cmd_params():
                 help=f'Station elevation, default: {def_station_elev}')
         parser.add_argument('--station_ih', type=float, default=def_station_ih,
                 help=f'Instrument height, default: {def_station_ih}')
-        parser.add_argument('-p', '--port', type=str, default=def_port,
-                help=f'Communication port, default: {def_port}')
+        parser.add_argument('-d', '--dev', type=str, default=def_dev,
+                help=f'Communication device, default: {def_dev}')
+        parser.add_argument('-p', '--port', type=int, default=def_port,
+                help=f'Communication port for bluetooth, default: {def_port}')
         parser.add_argument('--hz_start', type=float, default=def_hz_start,
                 help='Horizontal start direction, default: actual telescope direction')
         parser.add_argument('--hz_top', type=float, default=def_hz_top,
@@ -406,6 +407,7 @@ def cmd_params():
         north = args.station_north
         elev = args.station_elev
         ih = args.station_ih
+        dev = args.dev
         port = args.port
         maxa = Angle(args.max_angle, "DEG")
         hz_top = None
@@ -438,7 +440,8 @@ def cmd_params():
     return {'hz_start': hz_start, 'hz_top': hz_top,
             'stepinterval': stepinterval,
             'stationtype': stationtype,
-            'east': east, 'north': north, 'elev': elev, 'ih': ih, 'port': port,
+            'east': east, 'north': north, 'elev': elev, 'ih': ih,
+            'dev': dev, 'port': port,
             'max': maxa, 'maxt': maxt,
             'tol': tol, 'iter': maxiter, 'wrt': wrt_file, 'coords': coords,
             'levels': levels, 'pid': pid,
@@ -449,22 +452,14 @@ if __name__ == "__main__":
     # process parameters
     params = cmd_params()
     # iface for instrument
-    iface = SerialIface("rs-232", params['port'])
+    iface = GetIface(params['dev'], port=params['port'])
     if iface.state != iface.IF_OK:
-        print("serial error")
+        print("serial/bluetooth interface error")
         sys.exit(1)
     # measure interface for instrument
-    if re.search('120[0-9]$', params['stationtype']):
-        mu = LeicaTPS1200()
-    elif re.search('110[0-9]$', params['stationtype']):
-        mu = LeicaTCRA1100()
-    elif re.search('550[0-9]$', params['stationtype']):
-        mu = Trimble5500()
-        iface.eomRead = b'>'
-    elif params['stationtype'].lower() == "axis10":
-        mu = Axis10()
-    else:
-        print("unsupported instrument type")
+    mu = GetTs(params['stationtype'])
+    if mu is None:
+        print(f"unsupported instrument type: {params['stationtype']}")
         sys.exit(1)
     # create instrument
     ts = TotalStation(params['stationtype'], mu, iface)
@@ -482,13 +477,7 @@ if __name__ == "__main__":
     orig_dir = ts.GetAngles()   # save original direction
     # orientation
     if params['coords']:    # use coords for blind orientation
-        if re.search(r'\.txt$', params['coords']) or re.search(r'\.csv$', params['coords']):
-            rd = CsvReader(fname=params['coords'], \
-                           filt=['id', 'east', 'north', 'elev'],
-                           numeric=['east', 'north', 'elev'])
-        else:
-            rd = GeoReader(fname=params['coords'], \
-                           filt=['id', 'east', 'north', 'elev'])
+        rd = GetCooReader(params['coords'], filt=['id', 'east', 'north', 'elev'])
         coords = rd.Load()  # load coordinates of reference points
         if len(coords) < 2:
             logging.fatal(f"Few coordinates in {params['coords']}")
@@ -547,7 +536,7 @@ if __name__ == "__main__":
                'north': st_coord[0]['std_north'],
                'elev': st_coord[0]['std_elev']}
         wrt.WriteData(st_std)  # add station mean errors to output
-    if isinstance(mu, Trimble5500):
+    if mu.name == 'Trimble 5500':
         print("Please change to reflectorless EDM mode (MNU 722 from keyboard)")
         print("and turn on red laser (MNU 741 from keyboard) and press enter!")
         input()

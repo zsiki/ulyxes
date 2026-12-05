@@ -426,7 +426,7 @@ if __name__ == "__main__":
         print("Invalid instrument type: " + stationtype)
         sys.exit()
     # interface to the totalstation
-    iface = SerialIface("rs-232", port)
+    iface = SerialIface(port)
     ts = TotalStation(stationtype, mu, iface)
     if ts.measureIface.state != ts.measureIface.IF_OK:
         print("no serial communication")

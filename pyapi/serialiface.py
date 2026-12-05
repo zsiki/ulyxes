@@ -20,7 +20,7 @@ class SerialIface(Iface):
         on pyserial.
 
             :param name: name of serial interface (str)
-            :param port: port name e.g. com1: or /dev/stty1
+            :param dev: device name e.g. com1: or /dev/stty1
             :param baud: communication speed (int), default 9600
             :param byteSize: byte size in communication (int), default 8
             :param parity: parity of bytes even/odd/none, default none
@@ -29,7 +29,7 @@ class SerialIface(Iface):
             :param eomRead: end of message char from instrument (str), default '\\r\\n'
             :param eomWrite: end of message char from computer (str), default '\\r\\n'
     """
-    def __init__(self, name, port, baud=9600, byteSize=8,
+    def __init__(self, dev, name='dummy', baud=9600, byteSize=8,
                  parity=serial.PARITY_NONE, stop=1, timeout=17, eomRead='\r\n',
                  eomWrite='\r\n'):
         """ Constructor for serial interface
@@ -37,7 +37,7 @@ class SerialIface(Iface):
         super(SerialIface, self).__init__(name)
         # open serial port
         self.ser = None
-        self.Open(port, baud, byteSize, parity, stop, timeout)
+        self.Open(dev, baud, byteSize, parity, stop, timeout)
         self.eomRead = eomRead
         self.eomWrite = eomWrite
 
@@ -49,12 +49,12 @@ class SerialIface(Iface):
         except Exception:
             pass
 
-    def Open(self, port, baud=9600, byteSize=8,
+    def Open(self, dev, baud=9600, byteSize=8,
              parity=serial.PARITY_NONE, stop=1, timeout=12):
         """ Open searial line
         """
         try:
-            self.ser = serial.Serial(port, baud, byteSize, parity, stop, timeout)
+            self.ser = serial.Serial(dev, baud, byteSize, parity, stop, timeout)
             self.state = self.IF_OK
         except Exception:
             self.state = self.IF_ERROR
@@ -142,10 +142,11 @@ class SerialIface(Iface):
         return res
 
 if __name__ == "__main__":
-    a = SerialIface('test', '/dev/ttyUSB0')
+    #a = SerialIface('/dev/ttyUSB0')
+    a = SerialIface('/dev/rfcomm0', baud=115200)
     print(a.GetName())
     print(a.GetState())
-    #print(a.Send('%R1Q,2008:1,0'))
+    print(a.Send('%R1Q,2008:1,0'))
     #print(a.Send('TG'))
     #print(a.Send('WG,20=0.008'))
     #print(a.Send('RG,20'))

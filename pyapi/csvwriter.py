@@ -27,9 +27,9 @@ class CsvWriter(FileWriter):
             :param header: add header to file if true and mode is 'w'
     """
 
-    def __init__(self, name='None', angle='GON', dist='.3f',
+    def __init__(self, fname=None, name='None', angle='GON', dist='.3f',
                  dt='%Y-%m-%d %H:%M:%S', filt=None,
-                 fname=None, mode='a', sep=';', header=None, pid=0):
+                 mode='a', sep=';', header=None, pid=0):
         """ Constructor
         """
         if filt is None or len(filt) == 0:
@@ -41,7 +41,6 @@ class CsvWriter(FileWriter):
                 self.fp.write(self.sep.join(self.filt) + "\n")
             except Exception:
                 logging.error(" file write failed")
-
 
     def __del__(self):
         """ Destructor
@@ -76,6 +75,6 @@ class CsvWriter(FileWriter):
         return 0
 
 if __name__ == "__main__":
-    myfile = CsvWriter(header=True)
+    myfile = CsvWriter(header=True, filt=['hz', 'dist'])
     data = {'hz': Angle(0.12345), 'v': Angle(100.2365, 'GON'), 'dist': 123.6581}
     myfile.WriteData(data)

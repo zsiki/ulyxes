@@ -44,7 +44,7 @@ class HttpReader(Reader):
             url += '?'
         self.url = url
         self.pids = pids
-        self.ptys = ptys
+        self.ptys = ptys        # TODO ptyps not used
         self.start = 0  # start position in returned JSON array
         self.res = []
 

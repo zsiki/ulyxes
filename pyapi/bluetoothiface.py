@@ -13,6 +13,7 @@ to turn on/off bluetooth interface from the command line:
     rfkill unblock bluetooth  or  sudo /etc/init.d/bluetooth stop
     rfkill block bluetooth  or  sudo /etc/init.d/bluetooth start
 
+sdptool records XX:XX:XX:XX:XX:XX
 make connection from command line
     hciconfig
 
@@ -27,6 +28,7 @@ import logging
 import bluetooth
 from iface import Iface
 
+
 class BluetoothIface(Iface):
     """ Interface to communicate through bluetooth interfacei as a client.
         This class depends on pybluez.
@@ -38,7 +40,32 @@ class BluetoothIface(Iface):
             :param eomWrite: end of message char from computer (str), default '\\r\\n'
     """
 
-    def __init__(self, name, mac, port=3, timeout=5, eomRead='\r\n',
+    @staticmethod
+    def discover():
+        """ find nearby bluetooth devices
+
+            :returns: list of MAC address and name tuplets
+        """
+        return bluetooth.discover_devices(lookup_names=True)
+
+    @staticmethod
+    def find_port(mac):
+        """ find port for bluetooth """
+        p = None
+        for port in range(1, 31):
+            try:
+                sock = bluetooth.BluetoothSocket(bluetooth.RFCOMM)
+                sock.connect((mac, port))
+                #print(f"Success! Connected on port {port}")
+                p = port
+                break
+            except bluetooth.BluetoothError:
+                sock.close()
+        if p is not None:
+            sock.close()
+        return p
+
+    def __init__(self, mac, name="dummy", port=1, timeout=17, eomRead='\r\n',
                  eomWrite='\r\n'):
         """ Constructor for bluetooth client
         """
@@ -63,8 +90,9 @@ class BluetoothIface(Iface):
         self.socket = bluetooth.BluetoothSocket(bluetooth.RFCOMM)
         try:
             self.socket.connect((self.mac, self.port))
-        except Exception:
-            logging.error(" error opening bluetooth connection")
+        except (bluetooth.btcommon.BluetoothError, OSError, ValueError,
+                TypeError) as e:
+            logging.error(" error opening bluetooth connection %s", e)
             self.state = self.IF_SOURCE
             self.socket = None
 
@@ -73,8 +101,9 @@ class BluetoothIface(Iface):
         """
         try:
             self.socket.close()
-        except Exception:
-            pass
+        except (bluetooth.btcommon.BluetoothError, OSError, ValueError,
+                TypeError, AttributeError) as e:
+            logging.warning(" error closing bluetooth connection %s", e)
 
     def GetLine(self):
         """ read a line from bluetooth
@@ -89,9 +118,10 @@ class BluetoothIface(Iface):
             ch = ''
             try:
                 ch = (self.socket.recv(1)).decode('ascii')
-            except Exception:
+            except (bluetooth.btcommon.BluetoothError, OSError, ValueError,
+                    TypeError) as e:
                 self.state = self.IF_READ
-                logging.error(" cannot read bluetooth connection")
+                logging.error(" cannot read bluetooth connection %s", e)
                 break
             if ch == '':
                 # timeout exit loop
@@ -125,9 +155,10 @@ class BluetoothIface(Iface):
         try:
             self.socket.settimeout(self.timeout)
             self.socket.send(msg)
-        except Exception:
+        except (bluetooth.btcommon.BluetoothError, OSError, ValueError,
+                TypeError) as e:
             self.state = self.IF_WRITE
-            logging.error(" cannot write to bluetooth connection")
+            logging.error(" cannot write to bluetooth connection %s", e)
             return -1
         return 0
 
@@ -149,8 +180,30 @@ class BluetoothIface(Iface):
         return res
 
 if __name__ == "__main__":
-    #a = BluetoothIface('test', '00:12:F3:04:ED:06', 1) # leica 1200
-    a = BluetoothIface('test', '00:07:80:57:3B:6E', 1)  # topcon hiper II rover
+    #for dev in BluetoothIface.discover():
+    #    print(dev[1], dev[0])
+    #mac = '00:12:F3:04:ED:06'  # 1200
+    #mac = '00:07:80:57:3B:6E', 1)  # topcon hiper II rover
+    mac = '4C:24:98:BD:40:E1'   # TS60
+    #port = BluetoothIface.find_port(mac)
+    #time.sleep(5.0)
+    port = 11
+    print(port)
+    #services = bluetooth.find_service(address=mac)
+    #port = None
+    #for svc in services:
+    #    print(f"Service Name: {svc['name']}")
+    #    print(f"Protocol:     {svc['protocol']}")
+    #    print(f"Port/Channel: {svc['port']}")
+    #    print("-" * 30)
+    #    port = svc['port']
+    # to find port after pairing use: sdptool records XX:XX:XX:XX:XX:XX !!!!
+    #if port is None:
+    #    print("No port found")
+    #    exit(0)
+    a = BluetoothIface(mac, port=port) # leica TS60
+    print(f'opened {a.GetState()}')
     if a.GetState() == a.IF_OK:
         print(a.Send('%R1Q,2008:1,0'))
         print(a.GetState())
+        print(a.Send('%R1Q,2108:15000,0'))

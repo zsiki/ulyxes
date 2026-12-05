@@ -34,7 +34,7 @@ class DbWriter(Writer):
             :param filt: list of allowed keys (list)
     """
 
-    def __init__(self, db, table, name=None, angle='GON', dist='.3f',
+    def __init__(self, db, table='test', name=None, angle='GON', dist='.3f',
                  dt='%Y-%m-%d %H:%M:%S', filt=None):
         """ Constructor
         """

@@ -42,9 +42,9 @@ class FileWriter(Writer):
         else:
             try:
                 self.fp = open(fname, mode)
-            except Exception:
+            except Exception as e:
                 self.state = self.WR_OPEN
-                logging.error(" cannot open file %s", self.fname)
+                logging.error(" cannot open file %s %s", self.fname, e)
 
     def __del__(self):
         """ Destructor

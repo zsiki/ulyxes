@@ -30,17 +30,17 @@ class HttpWriter(Writer):
             :param dt: date/time format (str), default ansi
             :param filt: list of allowed keys (list)
             :param url: url to server side script (str)
-            :param mode: GET/POST
+            :param req: GET/POST request
     """
 
     def __init__(self, name=None, angle='GON', dist='.3f',
                  dt='%Y-%m-%d %H:%M:%S', filt=None,
-                 url='http://localhost/monitoring/get.php', mode='GET'):
+                 url='http://localhost/monitoring/get.php', req='GET'):
         """ Constructor
         """
         super().__init__(name, angle, dist, dt, filt)
         self.url = url
-        self.mode = mode
+        self.req = req
 
     def WriteData(self, data):
         """ Write observation data to server
@@ -57,7 +57,7 @@ class HttpWriter(Writer):
         for key, val in data.items():
             if self.filt is None or key in self.filt:
                 par[key] = self.StrVal(val)
-        if self.mode == 'GET':
+        if self.req == 'GET':
             try:
                 res = urlopen(self.url + '?' + urlencode(par)).read()
                 if len(res.strip()) == 0:
@@ -88,6 +88,6 @@ class HttpWriter(Writer):
         return res
 
 if __name__ == "__main__":
-    myfile = HttpWriter(mode='GET', url="http://localhos/get.php")
+    myfile = HttpWriter(req='GET', url="http://localhos/get.php")
     dd = {'id': '111', 'east': 123, 'north': 543, 'datetime': '2023-11-20 17:00:03'}
     print(myfile.WriteData(dd))

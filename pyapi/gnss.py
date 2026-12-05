@@ -59,7 +59,7 @@ if __name__ == '__main__':
     from localiface import LocalIface
     from nmeagnssunit import NmeaGnssUnit
     logging.basicConfig()
-    #iface = SerialIface("", "COM5")
+    #iface = SerialIface("COM5")
     iface = LocalIface('test', '../../tutorials/english/data_processing/lessons/code/nmea2.txt')
     mu = NmeaGnssUnit()
     wrt = EchoWriter()

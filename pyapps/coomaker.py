@@ -15,8 +15,6 @@ For each target point the point id and prism constant must be input
 
 """
 import sys
-import re
-import logging
 import os.path
 
 # check PYTHONPATH
@@ -29,13 +27,11 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
         sys.exit(1)
 
 from angle import Angle
-from serialiface import SerialIface
+from getiface import GetIface
 from geowriter import GeoWriter
+from getts import GetTs
 from totalstation import TotalStation
 from leicatps1200 import LeicaTPS1200
-from leicatcra1100 import LeicaTCRA1100
-from leicatca1800 import LeicaTCA1800
-from trimble5500 import Trimble5500
 
 def GetFloat(prompt, default=0.0, errstr="Invalid value!"):
     """ read a float value with error control & default
@@ -83,36 +79,26 @@ if __name__ == "__main__":
         ofname = sys.argv[1]
     else:
         print("Usage: coomaker.py output_file [sensor] [serial_port]")
-        exit(-1)
+        sys.exit(-1)
     if ofname[-4:] == '.geo' or ofname[-4:] == '.coo':
         ofname = ofname[:-4]
         otype = 'geo'
     else:
         print("invalid output type, allowed types: .geo, .coo")
-        exit(-1)
+        sys.exit(-1)
     if len(sys.argv) > 2:
         stationtype = sys.argv[2]
     else:
         stationtype = '1200'
-    if re.search('120[0-9]$', stationtype):
-        mu = LeicaTPS1200()
-    elif re.search('110[0-9]$', stationtype):
-        mu = LeicaTCRA1100()
-    elif re.search('180[0-9]$', stationtype):
-        mu = LeicaTCA1800()
-    elif re.search('550[0-9]$', stationtype):
-        mu = Trimble5500()
-    else:
-        print("unsupported instrument type")
-        exit(1)
+    mu = GetTs(stationtype)
     if len(sys.argv) > 3:
-        port = sys.argv[3]
+        dev = sys.argv[3]
     else:
-        port = '/dev/ttyUSB0'
+        dev = '/dev/ttyUSB0'
 
     #logging.getLogger().setLevel(logging.DEBUG)
     print("We suppose the orientation is set on the station")
-    iface = SerialIface("rs-232", port)
+    iface = GetIface(dev)
     if iface.state != iface.IF_OK:
         sys.exit(1)
     geo_wrt = GeoWriter(dist='.4f', angle='RAD', fname=ofname+'.geo', mode='a')
@@ -134,8 +120,8 @@ if __name__ == "__main__":
         res = ts.SetStation(coo['east'], coo['north'], coo['elev'], ih)
         i += 1
     if 'errorCode' in res:
-        print("Failed to upload station coordinates code: {:d}".format(res['errorCode']))
-        exit()
+        print(f"Failed to upload station coordinates code: {res['errorCode']}")
+        sys.exit()
     geo = {}
     if otype == 'geo':
         geo['station'] = coo['id']
@@ -145,17 +131,6 @@ if __name__ == "__main__":
     ts.SetEDMMode('STANDARD')
     pc = 0.0
     p = 0
-    #if isinstance(ts.GetMeasureUnit(), LeicaTPS1200):
-    #    print("Prism types:")
-    #    for i in range(20):
-    #        res = ts.SetPrismType(i)
-    #        if 'errorCode' in res:
-    #            continue
-    #        res = ts.GetPc()
-    #        if 'errorCode' in res:
-    #            continue
-    #        if 'pc' in res:
-    #            print(i, res['pc'] * 1000, " mm")
     while 1:
         t_id = raw_input("Target id: ")
         if len(t_id) == 0:

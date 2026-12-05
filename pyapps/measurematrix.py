@@ -14,7 +14,6 @@ Sample application of Ulyxes PyAPI to measure within a rectangular area
 
 usage: python measurematrix.py 9 3 1100 COM5
 """
-import re
 import sys
 import os.path
 
@@ -28,22 +27,19 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
         sys.exit(1)
 
 from angle import Angle
-from serialiface import SerialIface
+from getiface import GetIface
 from totalstation import TotalStation
-from echowriter import EchoWriter
-from filewriter import FileWriter
-from leicatps1200 import LeicaTPS1200
-from leicatcra1100 import LeicaTCRA1100
+from getwriter import GetWriter
+from getts import GetTs
 from trimble5500 import Trimble5500
-from axis10 import Axis10
 
 if __name__ == "__main__":
     if sys.version_info[0] > 2:  # Python 3 compatibility
         raw_input = input
 
     if len(sys.argv) == 1:
-        print("Usage: {0:s} [horizontal_steps [vertical_steps [instrument [port [output_file]]]]]".format(sys.argv[0]))
-        exit(1)
+        print(f"Usage: {sys.argv[0]} [horizontal_steps [vertical_steps [instrument [dev [output_file [port]]]]]]")
+        sys.exit(1)
     # set horizontal stepping interval dh_nr
     dh_nr = 1
     if len(sys.argv) > 1:
@@ -61,34 +57,28 @@ if __name__ == "__main__":
             print("invalid numeric value " + sys.argv[2])
             #sys.exit(1)
     # set instrument
-    stationtype = '1100'
+    stationtype = '1200'
     if len(sys.argv) > 3:
         stationtype = sys.argv[3]
-    if re.search('120[0-9]$', stationtype):
-        mu = LeicaTPS1200()
-    elif re.search('110[0-9]$', stationtype):
-        mu = LeicaTCRA1100()
-    elif re.search('550[0-9]$', stationtype):
-        mu = Trimble5500()
-    elif stationtype.lower() == "axis10":
-        mu = Axis10()
-    else:
+    mu = GetTs(stationtype)
+    if mu is None:
         print("unsupported instrument type")
         sys.exit(1)
     # set port
-    port = '/dev/ttyUSB0'
+    dev = '/dev/ttyUSB0'    # default
     if len(sys.argv) > 4:
-        port = sys.argv[4]
-    iface = SerialIface("test", port)
-    # set output file name
-    fn = None
+        dev = sys.argv[4]
+    port = 1                # default
     if len(sys.argv) > 5:
-        fn = sys.argv[5]
-    # write out measurements
-    if fn:
-        wrt = FileWriter(angle='DEG', dist='.3f', fname=fn)
-    else:
-        wrt = EchoWriter(angle='DEG', dist='.3f')
+        port = int(sys.argv[5])
+    iface = GetIface(dev, port=port)
+    if iface.state != iface.IF_OK:
+        print("serial/bluetooth interface error")
+        sys.exit(1)
+    # set output file name
+
+    fn = sys.argv[5] if len(sys.argv) > 5 else None
+    wrt = GetWriter(fn, angle='DEG', dist='.3f')
     if wrt.GetState() != wrt.WR_OK:
         sys.exit(-1)    # open error
     ts = TotalStation(stationtype, mu, iface, wrt)

@@ -21,7 +21,6 @@ Sample application of Ulyxes PyAPI to measure to a moving prism/object.
     :param argv[4] (port): serial port, use a filename for local iface, default COM7
     :param argv[5] (file): output file, data are appended to the end of the file
 """
-import re
 import sys
 import logging
 import math
@@ -38,16 +37,10 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
         sys.exit(1)
 
 from angle import Angle
-from serialiface import SerialIface
+from getiface import GetIface
 from totalstation import TotalStation
-from localiface import LocalIface
-from csvwriter import CsvWriter
-from echowriter import EchoWriter
-from leicatcra1100 import LeicaTCRA1100
-from leicatca1800 import LeicaTCA1800
-from leicatps1200 import LeicaTPS1200
-from trimble5500 import Trimble5500
-from axis10 import Axis10
+from getwriter import GetWriter
+from getts import GetTs
 
 def exit_on_ctrl_c(signal, frame):
     """ catch interrupt (Ctrl/C) and exit gracefully """
@@ -58,24 +51,10 @@ if __name__ == "__main__":
     logging.getLogger().setLevel(logging.ERROR)
     # Process command line parameters
     if len(sys.argv) == 1:
-        print('Usage: {} instrument [mode [EDM_mode [serial [output_csv]]]]'.format(sys.argv[0]))
-        exit()
+        print(f'Usage: {sys.argv[0]} instrument [mode [EDM_mode [serial [output]]]]')
+        sys.exit()
     # Instrument type
-    if len(sys.argv) > 1:
-        if re.search('110[0-9]$', sys.argv[1]):
-            mu = LeicaTCRA1100()
-        elif re.search('180[0-9]$', sys.argv[1]):
-            mu = LeicaTCA1800()
-        elif re.search('120[0-9]$', sys.argv[1]):
-            mu = LeicaTPS1200()
-        elif re.search('550[0-9]$', sys.argv[1]):
-            mu = Trimble5500()
-        elif sys.argv[1]lower() == "axis10":
-            mu = Axis10()
-        else:
-            mu = LeicaTPS1200()
-    else:
-        mu = LeicaTPS1200()
+    mu = GetTs(sys.argv[1])
 
     # Measure mode
     mode = 4   # lock with distance measurement
@@ -92,21 +71,15 @@ if __name__ == "__main__":
     com = '/dev/ttyUSB0'
     if len(sys.argv) > 4:
         com = sys.argv[4]
-    if re.search('^COM[0-9]+', com) or re.search('^/dev/.*tty', com):
-        iface = SerialIface("rs-232", com)
-    else:
-        iface = LocalIface("testIface", com) # Local iface for testing the module
+    iface = GetIface(com)
 
     if iface.state != iface.IF_OK:
         sys.exit(1)
     # Writer
-    if len(sys.argv) > 5:
-        wrt = CsvWriter(angle='GON', dist='.3f', dt='%Y-%m-%d %H:%M:%S.%f',
-                        filt=['id', 'datetime', 'hz', 'v', 'distance', 'east', 'north', 'elev'],
-                        fname=sys.argv[5], mode='a', sep=';')
-    else:
-        wrt = EchoWriter(angle='GON', dist='.3f', dt='%Y-%m-%d %H:%M:%S.%f',
-                         filt=['id', 'datetime', 'hz', 'v', 'distance', 'east', 'north', 'elev'])
+    fname = sys.argv[5] if len(sys.argv) > 5 else None
+    wrt = GetWriter(fname, angle='GON', dist='.3f', dt='%Y-%m-%d %H:%M:%S.%f',
+                    filt=['id', 'datetime', 'hz', 'v', 'distance', 'east', 'north', 'elev'],
+                    mode='a', sep=';')
     signal.signal(signal.SIGINT, exit_on_ctrl_c)    # catch Ctrl/C
     ts = TotalStation("Leica", mu, iface)
     slopeDist = 0
@@ -114,6 +87,8 @@ if __name__ == "__main__":
         edm = 'FAST'
     ts.SetEDMMode(edm)
     # initialize instrument and variables
+    limit = None
+    n = None
     if mode > 0:
         ts.SetLock(0)
         ts.SetATR(1)
@@ -135,11 +110,13 @@ if __name__ == "__main__":
                 limit = Angle('0-03-00', 'DMS') # minimal angle change to measure
                 n = 0
     else:
-        try:
-            ts.SetATR(0)
-        except:
-            pass
+        ts.SetATR(0)
 
+    hz = None
+    v = None
+    prev_hz = None
+    prev_v = None
+    moving = False
     # infinite loop of measuring
     while ts.measureIface.state == ts.measureIface.IF_OK:
         if mode == 0:

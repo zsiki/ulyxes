@@ -45,7 +45,7 @@ if n > 2:
 if n > 3:
     k = int(sys.argv[3])
 mu = LeicaDnaUnit()
-iface = SerialIface('x', ser)
+iface = SerialIface(ser)
 wrt = CsvWriter(angle='DMS', dist='.5f',
                 filt=['id', 'distance', 'staff', 'datetime'],
                 fname=out, mode='a', sep=';')

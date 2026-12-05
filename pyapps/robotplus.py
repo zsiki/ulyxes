@@ -50,12 +50,12 @@ Parameters are stored in config file using JSON format::
 """
 
 import sys
-import re
 import logging
 import math
 import os
 import time
 import datetime
+from json.decoder import JSONDecodeError
 
 # check PYTHONPATH
 if len([p for p in sys.path if 'pyapi' in p]) == 0:
@@ -67,44 +67,17 @@ if len([p for p in sys.path if 'pyapi' in p]) == 0:
         sys.exit(1)
 
 from angle import Angle
-from httpreader import HttpReader
-from httpwriter import HttpWriter
-from georeader import GeoReader
-from geowriter import GeoWriter
-from csvreader import CsvReader
-from csvwriter import CsvWriter
-from sqlitewriter import SqLiteWriter
+from getreader import GetCooReader
+from getwriter import GetWriter
 from confreader import ConfReader
-from filegen import ObsGen
-from serialiface import SerialIface
+from getiface import GetIface
 from totalstation import TotalStation
+from getts import GetTs
+from filegen import ObsGen
 from blindorientation import Orientation
 from anystation import AnyStation
 from robot import Robot
 from freestation import Freestation
-from leicatps1200 import LeicaTPS1200
-from leicatcra1100 import LeicaTCRA1100
-from leicatca1800 import LeicaTCA1800
-from axis10 import Axis10
-from localiface import LocalIface
-
-def get_mu(t):
-    """ Select measure unit
-
-        :param t: instrument type 1200/1800/1100/local
-        :returns: measure unit or False
-    """
-    if re.search('120[0-9]$', t):
-        return LeicaTPS1200()
-    if re.search('110[0-9]$', t):
-        return LeicaTCRA1100()
-    if re.search('180[0-9]$', t):
-        return LeicaTCA1800()
-    if t.lower() == "axis10":
-        return Axis10()
-    if re.search('^local', t):
-        return LeicaTPS1200()
-    return False
 
 def avg_coo(coords, face_coo_limit=0.01):
     """ Calculate average coordinates
@@ -114,7 +87,7 @@ def avg_coo(coords, face_coo_limit=0.01):
         :returns: average coordinates no duplicates
     """
     res = []    # output list
-    ids = list(set([coo['id'] for coo in coords]))
+    ids = list({coo['id'] for coo in coords})
     for i in ids:
         e = [coo['east'] for coo in coords if coo['id'] == i]
         n = [coo['north'] for coo in coords if coo['id'] == i]
@@ -144,7 +117,7 @@ def avg_obs(obs, face_dir_limit=0.0029, face_dist_limit=0.01):
     if 'station' in obs[0]:
         res.append(obs[0])
     # get unique point ids
-    ids = list(set([o['id'] for o in obs if 'id' in o]))
+    ids = list({o['id'] for o in obs if 'id' in o})
     for k in ids:
         # separate face left/right by zenith angle
         hz1 = [o['hz'].GetAngle() for o in obs \
@@ -250,12 +223,18 @@ if __name__ == "__main__":
         'delay_try': {'required': False, 'type': 'float', 'default': 0},
         'dir_limit': {'required': False, 'type': 'float', 'default': 0.015},
         'dist_limit': {'required': False, 'type': 'float', 'default': 0.1},
-        'port': {'required' : True, 'type': 'str'},
+        'dev': {'required' : True, 'type': 'str'},
+        'dev_pars': {'required': False, 'type': 'dict'},
         'coo_rd': {'required' : True},
+        'coo_rd_pars': {'required': False, 'type': 'dict'},
         'coo_wr': {'required' : True},
+        'coo_wr_pars': {'required': False, 'type': 'dict'},
         'obs_wr': {'required': True},
+        'obs_wr_pars': {'required': False, 'type': 'dict'},
         'met_wr': {'required': False},
+        'met_wr_pars': {'required': False, 'type': 'dict'},
         'inf_wr': {'required': False},
+        'inf_wr_pars': {'required': False, 'type': 'dict'},
         'decimals': {'required': False, 'type': 'int', 'default': 4},
         'gama_path': {'required': False, 'type': 'file'},
         'stdev_angle': {'required': False, 'type': 'float', 'default': 1},
@@ -273,21 +252,24 @@ if __name__ == "__main__":
     # check command line param
     if len(sys.argv) > 1:
         if os.path.isfile(sys.argv[1]):
-            try:
-                cr = ConfReader('robotplus', sys.argv[1], config_pars)
-                cr.Load()
-            except Exception:
-                print("Error in config file: {0}".format(sys.argv[1]))
-                sys.exit(-1)
-            state, msg_lst = cr.Check()
-            if state == "FATAL":
-                print("Config check failed")
-                for msg in msg_lst:
-                    print(msg)
+            cr = ConfReader('robotplus', sys.argv[1], config_pars)
+            if cr.state == cr.RD_OK:
+                try:
+                    cr.Load()
+                except JSONDecodeError as e:
+                    print(f"Error in config file: {sys.argv[1]} {e}")
+                    sys.exit(-1)
+                state, msg_lst = cr.Check()
+                if state == "FATAL":
+                    print("Config check failed")
+                    for msg in msg_lst:
+                        print(msg)
+                    sys.exit(-1)
+            else:
+                print(f"Config file open error {sys.argv[1]}")
                 sys.exit(-1)
         else:
-            print("Config file not found %s" % sys.argv[1])
-            logging.fatal("Config file not found %s", sys.argv[1])
+            print(f"Config file not found {sys.argv[1]}")
             sys.exit(-1)
     else:
         print("Missing parameter")
@@ -301,18 +283,19 @@ if __name__ == "__main__":
         for msg in msg_lst:
             logging.error(msg)
     # create totalstation
-    mu = get_mu(cr.json['station_type'])
+    mu = GetTs(cr.json['station_type'])
     if not mu:
+        print('Invalid instrument type')
         logging.fatal('Invalid instrument type')
         sys.exit(-1)
-    if cr.json['station_type'] == 'local':
-        iface = LocalIface('test', 'test_iface.txt', 'rand')
-    else:
-        iface = SerialIface("rs-232", cr.json['port'])
+    iface = GetIface(cr.json['dev'], **cr.json['dev_pars'] if 'dev_pars' in cr.json else {})
     if iface.GetState():
-        logging.fatal("Serial interface error")
+        print("Serial/bluetooth interface error")
+        logging.fatal("Serial/bluetooth interface error")
         sys.exit(-1)
     if iface.state != iface.IF_OK:
+        print("Serial/bluetooth interface error")
+        logging.fatal("Serial/bluetooth interface error")
         sys.exit(1)
 
     ts = TotalStation(cr.json['station_type'], mu, iface)
@@ -324,6 +307,7 @@ if __name__ == "__main__":
         else:
             break
     if 'errorCode' in w or ts.measureIface.GetState():
+        print("Instrument wake up failed")
         logging.fatal("Instrument wake up failed")
         sys.exit(-1)
     # get meteorology data
@@ -357,6 +341,7 @@ if __name__ == "__main__":
             try:
                 bmp = BMP180('BMP180', bmp_mu, i2c)
             except IOError:
+                print("BMP180 sensor not found")
                 logging.fatal("BMP180 sensor not found")
                 sys.exit(1)
             pres = float(bmp.GetPressure()['pressure'])
@@ -375,22 +360,7 @@ if __name__ == "__main__":
         else:
             logging.warning("meteorological data not available")
         if 'met_wr' in cr.json:
-            if re.search('^http[s]?://', cr.json['met_wr']):
-                wrtm = HttpWriter(
-                    name='met', url=cr.json['met_wr'], mode='POST',
-                    filt=['id', 'temp', 'pressure', 'humidity', 'wettemp',
-                          'datetime'])
-            elif re.search('^sqlite:', cr.json['met_wr']):
-                wrtm = SqLiteWriter(db=cr.json['met_wr'][7:],
-                                    table='monitoring_met',
-                                    filt=['id', 'pressure', 'temp', 'humidity',
-                                          'wettemp', 'datetime'])
-                if wrtm.conn is None:
-                    sys.exit(-1)
-            else:
-                wrtm = CsvWriter(name='met', fname=cr.json['met_wr'],
-                                 filt=['id', 'temp', 'pressure', 'humidity',
-                                       'wettemp', 'datetime'], mode='a')
+            wrtm = GetWriter(cr.json['met_wr'], **cr.json['met_wr_pars'] if 'met_wr_pars' in cr.json else {})
             data = {'id': cr.json['station_id'], 'temp': temp,
                     'pressure': pres, 'humidity': humi, 'wettemp': wet}
             if wrtm.WriteData(data) != 0:
@@ -398,16 +368,7 @@ if __name__ == "__main__":
     if 'fix_list' in cr.json and cr.json['fix_list'] is not None:
         # get fix coordinates from database
         print("Loading fix coords...")
-        if re.search('^http[s]?://', cr.json['coo_rd']):
-            rd_fix = HttpReader(url=cr.json['coo_rd'], ptys=['FIX'], \
-                                filt=['id', 'east', 'north', 'elev'])
-        elif re.search(r'\.txt$', cr.json['coo_rd']) or \
-             re.search(r'\.csv$', cr.json['coo_rd']):
-            rd_fix = CsvReader(fname=cr.json['coo_rd'], \
-                              filt=['id', 'east', 'north', 'elev'])
-        else:
-            rd_fix = GeoReader(fname=cr.json['coo_rd'], \
-                               filt=['id', 'east', 'north', 'elev'])
+        rd_fix = GetCooReader(cr.json['coo_rd'], **cr.json['coo_rd_pars'] if 'coo_rd_pars' in cr.json else {})
         # remove other points
         fix_coords = [p for p in rd_fix.Load() if p['id'] in cr.json['fix_list']]
         if len(cr.json['fix_list']) != len(fix_coords):
@@ -419,16 +380,7 @@ if __name__ == "__main__":
     st_coord = None
     if 'station_id' in cr.json:
         print("Loading station coords...")
-        if re.search('^http[s]?://', cr.json['coo_rd']):
-            rd_st = HttpReader(url=cr.json['coo_rd'], ptys=['STA'], \
-                               filt=['id', 'east', 'north', 'elev'])
-        elif re.search(r'\.txt$', cr.json['coo_rd']) or \
-             re.search(r'\.csv$', cr.json['coo_rd']):
-            rd_st = CsvReader(fname=cr.json['coo_rd'], \
-                              filt=['id', 'east', 'north', 'elev'])
-        else:
-            rd_st = GeoReader(fname=cr.json['coo_rd'], \
-                              filt=['id', 'east', 'north', 'elev'])
+        rd_st = GetCooReader(cr.json['coo_rd'], **cr.json['coo_rd_pars'] if 'coo_rd_pars' in cr.json else {})
         w = rd_st.Load()
         st_coord = [x for x in w if x['id'] == cr.json['station_id']]
     if not st_coord:
@@ -440,73 +392,37 @@ if __name__ == "__main__":
                              cr.json['station_coo_limit'])
             st_coord = a_s.run()
             if st_coord is None or len(st_coord) == 0:
+                print("AnyStation failed")
                 logging.fatal("AnyStation failed")
                 sys.exit(-1)
         else:
+            print(f"Station coordinates not found: {cr.json['station_id']}")
             logging.fatal("Station coordinates not found: %s", cr.json['station_id'])
             sys.exit(-1)
     # coordinate writer
-    fmt = '.%df' % cr.json['decimals']
-    if re.search('^http[s]?://', cr.json['coo_wr']):
-        wrt = HttpWriter(url=cr.json['coo_wr'], mode='POST', dist=fmt,
-                         filt=['id', 'east', 'north', 'elev', 'datetime'])
-    elif re.search('^sqlite:', cr.json['coo_wr']):
-        wrt = SqLiteWriter(db=cr.json['coo_wr'][7:], dist=fmt,
-                           table='monitoring_coo',
-                           filt=['id', 'east', 'north', 'elev', 'datetime'])
-        if wrt.conn is None:
-            sys.exit(-1)
-    elif re.search(r'\.csv$', cr.json['coo_wr']):
-        wrt = CsvWriter(fname=cr.json['coo_wr'], mode='a', dist=fmt,
-                        filt=['id', 'east', 'north', 'elev', 'datetime'])
-    else:
-        wrt = GeoWriter(fname=cr.json['coo_wr'], mode='a', dist=fmt)
+    wrt = GetWriter(cr.json['coo_wr'], **cr.json['coo_wr_pars'] if 'coo_wr_pars' in cr.json else {})
+    if wrt.state != wrt.WR_OK:
+        print("Coordinate writer failed")
+        logging.fatal("Coordinate writer failed")
+        sys.exit(-1)
+
     # observation writer
-    if re.search('^http[s]?://', cr.json['obs_wr']):
-        wrt1 = HttpWriter(url=cr.json['obs_wr'], mode='POST', dist=fmt)
-    elif re.search('^sqlite:', cr.json['obs_wr']):
-        wrt1 = SqLiteWriter(db=cr.json['obs_wr'][7:], dist=fmt,
-                            table='monitoring_obs',
-                            filt=['id', 'hz', 'v', 'distance',
-                                  'crossincline', 'lengthincline', 'datetime'])
-        if wrt1.conn is None:
-            sys.exit(-1)
-    elif re.search(r'\.csv$', cr.json['obs_wr']):
-        wrt1 = CsvWriter(fname=cr.json['obs_wr'], mode='a', dist=fmt,
-                         filt=['station', 'id', 'hz', 'v', 'distance'])
-    else:
-        wrt1 = GeoWriter(fname=cr.json['obs_wr'], mode='a', dist=fmt)
+    wrt1 = GetWriter(cr.json['obs_wr'], **cr.json['obs_wr_pars'] if 'obs_wr_pars' in cr.json else {})
+    if wrt1.state != wrt1.WR_OK:
+        print("Observation writer failed")
+        logging.fatal("Observation writer failed")
+        sys.exit(-1)
     # information writer
     if 'inf_wr' in cr.json:
-        if re.search('^http[s]?://', cr.json['inf_wr']):
-            wrt2 = HttpWriter(url=cr.json['inf_wr'], mode='POST', dist=fmt)
-        elif re.search('^sqlite:', cr.json['inf_wr']):
-            wrt2 = SqLiteWriter(db=cr.json['inf_wr'][7:], dist=fmt,
-                                table='monitoring_inf',
-                                filt=['datetime', 'nref', 'nrefobs', 'nmon',
-                                      'nmonobs', 'maxincl', 'std_east',
-                                      'std_north', 'std_elev', 'std_ori'])
-            if wrt2.conn is None:
-                sys.exit(-1)
-        elif re.search(r'\.csv$', cr.json['inf_wr']):
-            wrt2 = CsvWriter(fname=cr.json['inf_wr'], mode='a', dist=fmt,
-                             filt=['datetime', 'nref', 'nrefobs', 'std_east',
-                                   'std_north', 'std_elev', 'std_ori'])
-        else:
-            wrt2 = GeoWriter(fname=cr.json['inf_wr'], mode='a', dist=fmt)
+        wrt2 = GetWriter(cr.json['inf_wr'], **cr.json['inf_wr_pars'] if 'inf_wr_pars' in cr.json else {})
+        if wrt2.state != wrt2.WR_OK:
+            print("Information writer failed")
+            logging.fatal("Information writer failed")
+            sys.exit(-1)
     if 'mon_list' in cr.json and cr.json['mon_list'] is not None:
         # get monitoring coordinates from database
         print("Loading mon coords...")
-        if re.search('^http[s]?://', cr.json['coo_rd']):
-            rd_mon = HttpReader(url=cr.json['coo_rd'], ptys=['MON'], \
-                                filt=['id', 'east', 'north', 'elev'])
-        elif re.search(r'\.txt$', cr.json['coo_rd']) or \
-             re.search(r'\.csv$', cr.json['coo_rd']):
-            rd_mon = CsvReader(fname=cr.json['coo_rd'], \
-                              filt=['id', 'east', 'north', 'elev'])
-        else:
-            rd_mon = GeoReader(fname=cr.json['coo_rd'], \
-                               filt=['id', 'east', 'north', 'elev'])
+        rd_mon = GetCooReader(cr.json['coo_rd'], **cr.json['coo_rd_pars'] if 'coo_rd_pars' in cr.json else {})
         mon_coords = [p for p in rd_mon.Load() if p['id'] in cr.json['mon_list']]
         if len(cr.json['mon_list']) != len(mon_coords):
             logging.error("Not all mon points found in database")
@@ -525,6 +441,7 @@ if __name__ == "__main__":
         a['v'] = (Angle(360, 'DEG') - a['v']).Normalize()
         ans = ts.Move(a['hz'], a['v'], 0) # no ATR
         if 'errCode' in ans:
+            print(f"Rotation to face left failed {ans['errCode']}")
             logging.fatal("Rotation to face left failed %d", ans['errCode'])
             sys.exit(-1)
     # check/find orientation
@@ -532,6 +449,7 @@ if __name__ == "__main__":
     o = Orientation(observations, ts, cr.json['orientation_limit'])
     ans = o.Search()
     if 'errCode' in ans and cr.json['station_type'] != 'local':
+        print("Orientation failed %d {ans['errCode']}")
         logging.fatal("Orientation failed %d", ans['errCode'])
         sys.exit(-1)
 
@@ -581,12 +499,14 @@ if __name__ == "__main__":
             w = fs.Adjustment()
             if w is None or w[0] is None or \
                     'east' not in w[0] or 'north' not in w[0]:
+                print(f"No adjusted coordinates for station {cr.json['station_id']}")
                 logging.fatal("No adjusted coordinates for station %s",
                               cr.json['station_id'])
                 sys.exit(-1)
             if abs(st_coord[0]['east'] - w[0]['east']) > cr.json['station_coo_limit'] or \
                abs(st_coord[0]['north'] - w[0]['north']) > cr.json['station_coo_limit'] or \
                abs(st_coord[0]['elev'] - w[0]['elev']) > cr.json['station_coo_limit']:
+                print(f"Station moved!!! {w[0]['id']}")
                 logging.fatal("Station moved!!! %s", w[0]['id'])
                 sys.exit(-1)
             # update station coordinates & upload to instrument
@@ -619,12 +539,14 @@ if __name__ == "__main__":
                 # set direction to orientation angle
                 ans = ts.SetOri(Angle(st_coord[0]['ori'], 'GON'))
                 if 'errCode' in ans:
+                    print("Cannot upload orientation to instrument")
                     logging.fatal("Cannot upload orientation to instrument")
                     sys.exit(-1)
             else:
                 # update orientation using farest FIX
                 max_dist = 0
                 back_site = None
+                back_indx = None
                 i = 0
                 for o in obs_out:
                     if 'distance' in o and o['distance'] > max_dist:
@@ -633,6 +555,7 @@ if __name__ == "__main__":
                         back_indx = i
                     i += 1
                 if back_site is None:
+                    print("Backsite trouble")
                     logging.fatal("Backsite trouble")
                     sys.exit(1)
                 ori_p = [p for p in fix_coords if p['id'] == back_site][0]
@@ -642,6 +565,7 @@ if __name__ == "__main__":
                 ts.Move(obs_out[back_indx]['hz'], obs_out[back_indx]['v'], 1)
                 ans = ts.SetOri(bearing)
                 if 'errCode' in ans:
+                    print("Cannot upload orientation to instrument")
                     logging.fatal("Cannot upload orientation to instrument")
                     sys.exit(-1)
     if 'mon_list' in cr.json and cr.json['mon_list'] is not None:

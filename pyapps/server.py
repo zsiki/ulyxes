@@ -10,7 +10,7 @@ import threading
 
 if __name__ == "__main__":
 
-    #iface = SerialIface('test', '/dev/ttyUSB0')
+    #iface = SerialIface('/dev/ttyUSB0')
 
     #mu = LeicaTPS1200()
 

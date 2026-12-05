@@ -22,14 +22,16 @@ class CsvReader(FileReader):
             :param separator: field separator, default ;
             :param filt: list of fields to use, default None (use all)
             :param fields: list of field names for columns in CSV if not in the first line
+            :param numeric: list of numeric field names
     """
 
-    def __init__(self, name=None, fname=None, separator=';', filt=None, fields=None, numeric=None):
+    def __init__(self, name=None, fname=None, separator=';', filt=None,
+                 fields=None,
+                 numeric=['east', 'north', 'elev']):
         """ Constructor
         """
         super().__init__(name, fname, filt)
         self.separator = separator
-        self.filt = filt
         self.numeric = numeric
         if fields is None:
             # get field names from header line
@@ -54,6 +56,7 @@ class CsvReader(FileReader):
         buf = self.GetLine()
         if self.state != self.RD_OK:
             return None
+        buf = buf.strip(self.separator)  # remove trailing separator
         w = [x.strip() for x in buf.split(self.separator)]
         if len(w) == 0:
             return None         # empty line
@@ -61,7 +64,10 @@ class CsvReader(FileReader):
         for i, item in enumerate(w):
             if self.filt is None or self.fields[i] in self.filt:
                 if self.fields[i] in self.numeric:
-                    res[self.fields[i]] = float(item)
+                    try:
+                        res[self.fields[i]] = float(item)
+                    except ValueError:
+                        return None   # invalid line
                 else:
                     res[self.fields[i]] = item
         return res

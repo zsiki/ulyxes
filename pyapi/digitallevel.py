@@ -63,7 +63,7 @@ if __name__ == "__main__":
     from csvwriter import CsvWriter
 
     mu = LeicaDnaUnit()
-    iface = SerialIface('x', '/dev/ttyUSB0')
+    iface = SerialIface('/dev/ttyUSB0')
     wrt = CsvWriter(angle='DMS', dist='.5f',
                     filt=['id', 'distance', 'staff', 'datetime'],
                     fname='stdout', mode='a', sep=';')

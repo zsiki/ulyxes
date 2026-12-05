@@ -13,6 +13,7 @@
 import os
 import logging
 from jsonreader import JSONReader
+from json.decoder import JSONDecodeError
 
 class ConfReader(JSONReader):
     """ Class to read json configuration file
@@ -136,7 +137,11 @@ if __name__ == '__main__':
     FN = '../test/redey.json' if len(argv) < 2 else argv[1]
     JR = ConfReader('test', FN, CONFIG_PARS)
     if JR.state == JR.RD_OK:
-        print(JR.Load())
+        try:
+            print(JR.Load())
+        except JSONDecodeError as e:
+            print(f"error in config file: {e}")
+            exit()
         print(JR.Check())
     else:
         print("config file?")

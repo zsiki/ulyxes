@@ -110,7 +110,6 @@ if __name__ == "__main__":
     logging.getLogger().setLevel(logging.INFO)
 
     fname = "/home/siki/GeoEasy_old/data/freestation.geo"
-    gama_path = '/home/siki/GeoEasy/gama-local'
 
     if len(sys.argv) > 1:
         fname = sys.argv[1]
