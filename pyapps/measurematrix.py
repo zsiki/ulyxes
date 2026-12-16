@@ -68,9 +68,12 @@ if __name__ == "__main__":
     dev = '/dev/ttyUSB0'    # default
     if len(sys.argv) > 4:
         dev = sys.argv[4]
-    port = 1                # default
+    fn = "stdout"
     if len(sys.argv) > 5:
-        port = int(sys.argv[5])
+        fn = sys.argv[5]
+    port = 1                # default
+    if len(sys.argv) > 6:
+        port = int(sys.argv[6])
     iface = GetIface(dev, port=port)
     if iface.state != iface.IF_OK:
         print("serial/bluetooth interface error")
