@@ -44,5 +44,5 @@ def GetWriter(path, **kwargs):
         writer = GeoWriter(fname=path, **kwa)
     else:
         kwa = { key: value for (key, value) in kwargs.items() if key in ECH_OPS}
-        writer = EchoWriter(name, **kwa)
+        writer = EchoWriter(**kwa)
     return writer
