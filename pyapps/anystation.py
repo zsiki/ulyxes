@@ -15,19 +15,21 @@ Get coordinates of station using known prisms nearby
 from math import pi, sin, cos, hypot
 import numpy as np
 from angle import Angle
-#from filegen import ObsGen
 from freestation import Freestation
 
 class AnyStation():
     """ calculate station coordinates having no information about 
         station coorcinates and target ids
 
+        :param ts: total station object
+        :param gama: path to gama-local
         :param coords: target coordinates
         :param ts: total station instant
         :param ih: instrument height, default 0.00
     """
 
-    def __init__(self, coords, ts, gama, ih=0.00, dist_tol=0.05):
+    def __init__(self, coords, ts, gama, ih=0.00, dist_tol=0.05,
+                 max_prism=12):
         """ initialize
         """
         self.coords = coords
@@ -35,9 +37,11 @@ class AnyStation():
         self.gama = gama
         self.ih = ih
         self.dist_tol = dist_tol
+        self.max_prism = max_prism
 
     def get_obs(self):
         """ search prism and collect observations
+            :param max_prism: limit for maximum number of prizm
 
             :returns: observations to found prisms
         """
@@ -45,10 +49,9 @@ class AnyStation():
         act_angle = Angle(0.0)
         ans = self.ts.Move(act_angle, Angle(pi/2))
         last_angle = 0.0
-        max = 8
         act = 0
         self.ts.SetEDMMode('STANDARD')
-        while act < max:
+        while act < self.max_prism:
             ans = self.ts.PowerSearch(1)
             if not 'errorCode' in ans:
                 self.ts.Measure()
@@ -99,7 +102,7 @@ class AnyStation():
         return dm
 
     def find_dist(self, d, d_mat):
-        """ find distances in matrix close to given
+        """ find distances in matrix close to a given
 
             :param d: given distance
             :param d_mat: distance matrix
@@ -119,6 +122,8 @@ class AnyStation():
             :param lst: list to find higest frequency item
             :returns: tuple higest frequency item and number occurency
         """
+        if len(lst) == 0:
+            return None, 0
         freq = {}
         for item in lst:
             freq[item] = freq.get(item, 0) + 1
@@ -130,23 +135,26 @@ class AnyStation():
             return None, 0
         return w[0]
 
-    def run(self):
+    def run(self, obs=None):
         """ power search for prism clockwise and calculate
             station coordinates from observations
         """
         if not 'POWERSEARCH' in self.ts.measureUnit.GetCapabilities():
             return None
-        obs = self.get_obs()    # measure to prisms
+        if obs is None:
+            obs = self.get_obs()    # measure to prisms
         rel_coords = self.get_coords(obs)   # calculate relative coordinates to station
         d_abs = self.dist_matrix(self.coords)
         d_rel = self.dist_matrix(rel_coords)
         # compare distances to find point ids to observations
         n, m = d_rel.shape
         ids = [[] for i in range(n)]    # empty lists to posible point ids
-        for i in range(n):
+        for i in range(n):              # for all found prism
             for j in range(i+1, m):
-                dist = d_rel[i, j]
+                dist = d_rel[i, j]      # distance to look for
+                # collect similiar distances from the calculated distances
                 indices = self.find_dist(dist, d_abs)
+                # add both ends to the list as posible point id
                 for ind in indices:
                     ids[i].append(self.coords[ind[0]]['id'])
                     ids[i].append(self.coords[ind[1]]['id'])
@@ -172,15 +180,35 @@ class AnyStation():
         return fs.Adjustment()
 
 if __name__ == "__main__":
-    from georeader import GeoReader
+    from sys import argv
+    from getreader import GetCooReader
+    #from georeader import GeoReader
     from serialiface import SerialIface
     from leicatps1200 import LeicaTPS1200
     from totalstation import TotalStation
-    g = GeoReader(fname="../data/test.coo")
-    coords = g.Load()
+    from filegen import ObsGen
+
+    st_id = None
+    gen_obs = False
+    if len(argv) < 2:
+        print(f"usage: {argv[0]} coordinate_file [station_id]")
+        print("  if second parameter given no search for prisms,")
+        print("  but the station coordinates have to be in coordinate file")
+        exit()
+    if len(argv) > 2:
+        gen_obs = True
+        st_id = argv[2]
+    g = GetCooReader(argv[1])
+    coo = g.Load()
     mu = LeicaTPS1200()
     iface = SerialIface('/dev/ttyUSB0')
     ts = TotalStation('1200', mu, iface)
-    a_s = AnyStation(coords, ts, 'gama-local', 0.366, 0.05)
-    w = a_s.run()
+    a_s = AnyStation(coo, ts, 'gama-local', 0.366, 0.05)
+    if gen_obs:
+        # test without instrument
+        og = ObsGen(coo, st_id)
+        observations = og.run()[1:]     # station info removed!
+        w = a_s.run(observations)
+    else:
+        w = a_s.run()
     print(w)
