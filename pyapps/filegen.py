@@ -32,7 +32,8 @@ class ObsGen(object):
         :param ifname: input coordinate file or list of coordinates
         :param station_id: id of the station point, default first point from input
         :param instrument_height: height of instrument, default: 0
-        :param faces: default number of faces to measure
+        :param faces: number of faces to measure
+        :param directfaces: number of direct faces to measure (face right just after face left for a point)
     """
 
     def __init__(self, coords, station_id = None, instrument_height = 0, \
